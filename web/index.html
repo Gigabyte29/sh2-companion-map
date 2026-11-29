@@ -1,5 +1,5 @@
 <!doctype html>
-<html class="sh2-fs" lang="ru" data-era="fog">
+<html class="sh2-fs" lang="en" data-era="fog">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -7,7 +7,25 @@
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>SILENT HILL 2 — Живой планшет-компаньон</title>
+  <title>SILENT HILL 2 — Companion Tablet</title>
+  <script>
+    (function () {
+      var lg = 'en';
+      try {
+        var saved = localStorage.getItem('sh2Lang');
+        if (saved === 'ru' || saved === 'en' || saved === 'it') lg = saved;
+        else {
+          var bl = String(navigator.language || '').toLowerCase();
+          if (bl.indexOf('ru') === 0) lg = 'ru';
+          else if (bl.indexOf('it') === 0) lg = 'it';
+        }
+      } catch (e) {}
+      document.documentElement.lang = lg;
+      document.title = lg === 'ru' ? 'SILENT HILL 2 — Живой планшет-компаньон' :
+        lg === 'it' ? 'SILENT HILL 2 — Tablet compagno' :
+        'SILENT HILL 2 — Companion Tablet';
+    })();
+  </script>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">

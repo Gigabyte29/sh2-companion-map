@@ -4,6 +4,54 @@
   var i18n = window.SH2I18n;
   var tr = i18n.t;
 
+  var UI_LANGS = ['ru', 'en', 'it'];
+  var PAGE_TITLES = {
+    ru: 'SILENT HILL 2 — Живой планшет-компаньон',
+    en: 'SILENT HILL 2 — Companion Tablet',
+    it: 'SILENT HILL 2 — Tablet compagno'
+  };
+  var UI_TEXT = {
+    ru: { areas: 'Районы', floors: 'Этажи', collapse: 'Свернуть' },
+    en: { areas: 'Areas', floors: 'Floors', collapse: 'Tab' },
+    it: { areas: 'Aree', floors: 'Piani', collapse: 'Nascondi' }
+  };
+
+  function uiText(key) {
+    var pack = UI_TEXT[uiLang()] || UI_TEXT.en;
+    return pack[key];
+  }
+
+  function uiLang() {
+    return UI_LANGS.indexOf(i18n.lang) === -1 ? 'en' : i18n.lang;
+  }
+
+  function curTrLang() {
+    return S.trLang || uiLang();
+  }
+
+  function trText(obj, lang) {
+    var lg = lang || curTrLang();
+    var primary = (lg === 'ru' || lg === 'it') ? lg : 'en';
+    return obj['transcript_' + primary] || obj.transcript_en || obj.transcript_ru || obj.transcript_it || '';
+  }
+
+  function hasAnyTranscript(obj) {
+    return Boolean(obj.transcript_ru || obj.transcript_en || obj.transcript_it);
+  }
+
+  function hasTranscriptChoices(obj) {
+    var vals = [obj.transcript_ru, obj.transcript_en, obj.transcript_it].filter(Boolean);
+    return vals.length > 1 && vals.some(function (v) { return v !== vals[0]; });
+  }
+
+  function trSeg(attr, curTr, visible) {
+    if (!visible) return '';
+    return '<div class="sh2-seg">' + UI_LANGS.map(function (lg) {
+      return '<button type="button" data-' + attr + '="' + lg + '" class="' +
+        (curTr === lg ? 'is-active' : '') + '">' + lg.toUpperCase() + '</button>';
+    }).join('') + '</div>';
+  }
+
   function svg(body, filled) {
     return '<svg class="sh2-svg" viewBox="0 0 24 24" aria-hidden="true" ' +
       (filled ? 'fill="currentColor" stroke="none"' :
@@ -197,11 +245,11 @@
     '<div class="sh2-vignette"></div>' +
     '<div class="sh2-top-stack">' +
       '<header class="sh2-plate sh2-topbar" id="sh2Topbar"></header>' +
-      '<nav class="sh2-plate sh2-regbar" id="sh2Regbar" aria-label="Areas"></nav>' +
+      '<nav class="sh2-plate sh2-regbar" id="sh2Regbar" aria-label="' + esc(uiText('areas')) + '"></nav>' +
     '</div>' +
     '<div class="sh2-workspace">' +
       '<div class="sh2-scrim" id="sh2Scrim" hidden></div>' +
-      '<nav class="sh2-plate sh2-floorbar" id="sh2Floorbar" aria-label="Floors"></nav>' +
+      '<nav class="sh2-plate sh2-floorbar" id="sh2Floorbar" aria-label="' + esc(uiText('floors')) + '"></nav>' +
       '<button type="button" class="sh2-plate sh2-btn sh2-sidebar-toggle" id="sh2SidebarOpenBtn" hidden>' +
         '<span class="sh2-ico">' + ICONS.menu + '</span><span id="sh2SidebarOpenLbl">HUD</span>' +
       '</button>' +
@@ -378,7 +426,8 @@
     if (S.query) {
       var q = S.query.toLowerCase();
       var hay = (p.title + ' ' + (p.title_en || '') + ' ' + (p.note || '') + ' ' +
-        JSON.stringify(p.codes || '') + ' ' + (p.transcript_ru || '')).toLowerCase();
+        JSON.stringify(p.codes || '') + ' ' + (p.transcript_ru || '') + ' ' +
+        (p.transcript_en || '') + ' ' + (p.transcript_it || '')).toLowerCase();
       if (hay.indexOf(q) === -1) return false;
     }
     if (S.category) return true;
@@ -513,7 +562,7 @@
           '<button type="button" class="sh2-btn sh2-ico-btn' + (S.wakeActive ? ' is-active' : '') + '" id="sh2WakeBtn" title="' + esc(tr('btn_wakelock')) + '">' +
             '<span class="sh2-ico">' + ICONS.sun + '</span></button>'
         ) : '') +
-        '<button type="button" class="sh2-btn" id="sh2LangBtn">' + (i18n.lang === 'ru' ? 'RU' : 'EN') + '</button>' +
+        '<button type="button" class="sh2-btn" id="sh2LangBtn">' + uiLang().toUpperCase() + '</button>' +
       '</div>';
 
     tbEl.querySelectorAll('[data-maintab]').forEach(function (b) {
@@ -541,7 +590,9 @@
     var wkBtn = document.getElementById('sh2WakeBtn');
     if (wkBtn) wkBtn.addEventListener('click', toggleWakeLock);
     document.getElementById('sh2LangBtn').addEventListener('click', function () {
-      i18n.setLang(i18n.lang === 'ru' ? 'en' : 'ru');
+      var next = UI_LANGS[(UI_LANGS.indexOf(uiLang()) + 1) % UI_LANGS.length];
+      i18n.setLang(next);
+      S.trLang = null;
       fetchState(true);
     });
 
@@ -690,7 +741,7 @@
     document.getElementById('sh2StatusCard').innerHTML =
       '<div class="sh2-status-row">' +
         '<span class="sh2-live-pill ' + badgeCls + '"><i class="sh2-pulse"></i>' + esc(badgeTxt) + '</span>' +
-        '<button type="button" class="sh2-btn" id="sh2CollapseBtn" style="height:28px;padding:0 8px" title="Tab">' +
+        '<button type="button" class="sh2-btn" id="sh2CollapseBtn" style="height:28px;padding:0 8px" title="' + esc(uiText('collapse')) + '">' +
           '<span class="sh2-ico" style="width:13px;height:13px">' + ICONS.close + '</span>' +
         '</button>' +
       '</div>' +
@@ -1068,16 +1119,13 @@
     }
 
     var trHtml = '';
-    if (p.transcript_ru || p.transcript_en) {
-      var curTr = S.trLang || i18n.lang;
-      var txt = curTr === 'ru' ? (p.transcript_ru || p.transcript_en) : (p.transcript_en || p.transcript_ru);
+    if (hasAnyTranscript(p)) {
+      var curTr = curTrLang();
+      var txt = trText(p, curTr);
       trHtml = '<div>' +
         '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">' +
           '<span class="sh2-kicker">' + esc(tr('transcript_header')) + '</span>' +
-          '<div class="sh2-seg">' +
-            '<button type="button" data-trl="ru" class="' + (curTr === 'ru' ? 'is-active' : '') + '">RU</button>' +
-            '<button type="button" data-trl="en" class="' + (curTr === 'en' ? 'is-active' : '') + '">EN</button>' +
-          '</div>' +
+          trSeg('trl', curTr, hasTranscriptChoices(p)) +
         '</div>' +
         '<div class="sh2-transcript-box">' + esc(txt) + '</div>' +
       '</div>';
@@ -1088,7 +1136,7 @@
       '<div style="font-size:12px;color:var(--sh2-green)">✓ ' + esc(tr('save_confirmed')) + '</div>' :
       '<button type="button" class="sh2-btn" id="sh2ManualBtn" style="width:100%">' +
         esc(p.manual ? tr('unmark_done') : tr('mark_done')) + '</button>';
-    var canInspectPin = Boolean(p.icon || p.transcript_ru || p.transcript_en || p.desc);
+    var canInspectPin = Boolean(p.icon || hasAnyTranscript(p) || p.desc);
 
     dr.innerHTML =
       '<div class="sh2-drawer-head">' +
@@ -1298,7 +1346,7 @@
         '<div class="sh2-card-head"><span class="sh2-kicker">' + esc(tr('pocket_hdr')) + ' (' + pocket.length + ')</span></div>' +
         (!pocket.length ? '<div class="sh2-empty-note">' + esc(tr('no_items_empty')) + '</div>' : (
           '<div class="sh2-pocket-grid">' + pocket.map(function (it) {
-            var hasText = Boolean(it.transcript_ru || it.transcript_en);
+            var hasText = hasAnyTranscript(it);
             var tagTxt = hasText ? tr('inspect_text_tag') : (it.memento ? tr('memento_badge') + ' · ' + tr('inspect_tag') : tr('inspect_tag'));
             return '<button type="button" class="sh2-pocket-item' + (it.memento ? ' is-memento' : '') + '" data-pocket-id="' + esc(it.id) + '">' +
               (it.icon ? itemImgHtml(it.icon, 'sh2-pocket-img', it.name) : '<span class="sh2-ico sh2-pocket-svg">' + ICONS.key_item + '</span>') +
@@ -1385,14 +1433,15 @@
         if (S.archiveFilter === 'got' && !mm.collected) return false;
         if (S.archiveFilter === 'missing' && mm.collected) return false;
         if (mq) {
-          var hay = (mm.title + ' ' + mm.map_title + ' ' + mm.region_name + ' ' + (mm.transcript_ru || '') + ' ' + (mm.transcript_en || '')).toLowerCase();
+          var hay = (mm.title + ' ' + mm.map_title + ' ' + mm.region_name + ' ' + (mm.transcript_ru || '') + ' ' +
+            (mm.transcript_en || '') + ' ' + (mm.transcript_it || '')).toLowerCase();
           if (hay.indexOf(mq) === -1) return false;
         }
         return true;
       });
       var selMemo = visMemos.find(function (m) { return m.id === S.selectedMemoId; }) || visMemos[0] || null;
-      var curTr = S.trLang || i18n.lang;
-      var memoTxt = selMemo ? (curTr === 'ru' ? (selMemo.transcript_ru || selMemo.transcript_en) : (selMemo.transcript_en || selMemo.transcript_ru)) : '';
+      var curTr = curTrLang();
+      var memoTxt = selMemo ? trText(selMemo, curTr) : '';
 
       return subNav + '<div class="sh2-memo-split">' +
         '<div class="sh2-memo-list">' +
@@ -1417,10 +1466,7 @@
                 '<button type="button" class="sh2-btn" data-jmap="' + esc(selMemo.map) + '" data-jpid="' + selMemo.pin_id + '" style="height:28px;padding:0 10px">' + esc(tr('jump_to_map')) + '</button>' +
               '</div>' +
             '</div>' +
-            '<div class="sh2-seg">' +
-              '<button type="button" data-trl="ru" class="' + (curTr === 'ru' ? 'is-active' : '') + '">RU</button>' +
-              '<button type="button" data-trl="en" class="' + (curTr === 'en' ? 'is-active' : '') + '">EN</button>' +
-            '</div>' +
+            trSeg('trl', curTr, selMemo && hasTranscriptChoices(selMemo)) +
           '</div>' +
           (selMemo.desc ? '<div class="sh2-drawer-desc" style="margin:0 16px 10px">' + esc(selMemo.desc) + '</div>' : '') +
           '<div class="sh2-memo-reader-body">' + esc(memoTxt || tr('uncollected_lbl')) + '</div>'
@@ -1524,7 +1570,7 @@
     if (!S.inspect || !S.payload) return null;
     var dos = S.payload.dossier || {};
     var kind = S.inspect.kind;
-    var curTr = S.trLang || i18n.lang;
+    var curTr = curTrLang();
 
     if (kind === 'photo') {
       var photos = (dos.photos && dos.photos.list) || [];
@@ -1532,7 +1578,7 @@
       if (idx === -1) return null;
       var ph = photos[idx];
       var mask = S.antiSpoiler && !ph.collected;
-      var cap = curTr === 'ru' ? (ph.transcript_ru || ph.transcript_en) : (ph.transcript_en || ph.transcript_ru);
+      var cap = trText(ph, curTr);
       return {
         kind: 'photo',
         kicker: '#' + ph.num + ' · ' + ph.region_name + ' · ' + ph.map_title,
@@ -1563,7 +1609,7 @@
       var pIdx = pocket.findIndex(function (x) { return x.id === S.inspect.id; });
       if (pIdx === -1) return null;
       var it = pocket[pIdx];
-      var pTxt = curTr === 'ru' ? (it.transcript_ru || it.transcript_en) : (it.transcript_en || it.transcript_ru);
+      var pTxt = trText(it, curTr);
       return {
         kind: 'pocket',
         kicker: it.memento ? tr('memento_full_lbl') : tr('clue_full_lbl'),
@@ -1573,7 +1619,7 @@
         desc: it.desc || null,
         caption: null,
         transcript: pTxt || null,
-        hasTranscriptLang: Boolean(it.transcript_ru && it.transcript_en && it.transcript_ru !== it.transcript_en),
+        hasTranscriptLang: hasTranscriptChoices(it),
         statusTxt: tr('status_collected'),
         statusCls: 'is-done',
         map: it.map,
@@ -1595,7 +1641,7 @@
       if (mIdx === -1) return null;
       var mm = memos[mIdx];
       var mMask = S.antiSpoiler && !mm.collected;
-      var mTxt = curTr === 'ru' ? (mm.transcript_ru || mm.transcript_en) : (mm.transcript_en || mm.transcript_ru);
+      var mTxt = trText(mm, curTr);
       return {
         kind: 'memo',
         kicker: mm.region_name + ' · ' + mm.map_title,
@@ -1605,7 +1651,7 @@
         desc: mMask ? null : (mm.desc || null),
         caption: null,
         transcript: mMask ? tr('uncollected_lbl') : (mTxt || null),
-        hasTranscriptLang: !mMask && Boolean(mm.transcript_ru && mm.transcript_en && mm.transcript_ru !== mm.transcript_en),
+        hasTranscriptLang: !mMask && hasTranscriptChoices(mm),
         statusTxt: mm.collected ? tr('status_collected') : tr('status_remaining'),
         statusCls: mm.collected ? 'is-done' : 'is-rem',
         map: mm.map,
@@ -1626,7 +1672,7 @@
       var pins = (S.payload.world && S.payload.world.pins) || [];
       var pin = pins.find(function (x) { return x.id === S.inspect.id; });
       if (!pin) return null;
-      var pinTxt = curTr === 'ru' ? (pin.transcript_ru || pin.transcript_en) : (pin.transcript_en || pin.transcript_ru);
+      var pinTxt = trText(pin, curTr);
       var stCls = pin.status === 'collected' ? 'is-done' : (pin.status === 'not_collected' ? 'is-rem' : '');
       var stTxt = pin.status === 'collected' ? tr('status_collected') : (pin.status === 'not_collected' ? tr('status_remaining') : tr('status_unknown'));
       return {
@@ -1638,7 +1684,7 @@
         desc: pin.desc || null,
         caption: null,
         transcript: pinTxt || null,
-        hasTranscriptLang: Boolean(pin.transcript_ru && pin.transcript_en && pin.transcript_ru !== pin.transcript_en),
+        hasTranscriptLang: hasTranscriptChoices(pin),
         statusTxt: stTxt,
         statusCls: stCls,
         map: null,
@@ -1661,7 +1707,7 @@
       return;
     }
     mod.hidden = false;
-    var curTr = S.trLang || i18n.lang;
+    var curTr = curTrLang();
     var hasTextPane = Boolean(ctx.transcript || ctx.desc || ctx.caption);
     var hasVisualPane = Boolean(ctx.icon || ctx.mystery);
     var isSplit = hasVisualPane && Boolean(ctx.transcript);
@@ -1679,12 +1725,7 @@
         (ctx.transcript ? (
           '<div class="sh2-inspect-tr-head">' +
             '<span class="sh2-kicker">' + esc(tr('transcript_header')) + '</span>' +
-            (ctx.hasTranscriptLang ? (
-              '<div class="sh2-seg">' +
-                '<button type="button" data-mtrl="ru" class="' + (curTr === 'ru' ? 'is-active' : '') + '">RU</button>' +
-                '<button type="button" data-mtrl="en" class="' + (curTr === 'en' ? 'is-active' : '') + '">EN</button>' +
-              '</div>'
-            ) : '') +
+            trSeg('mtrl', curTr, ctx.hasTranscriptLang) +
           '</div>' +
           '<div class="sh2-inspect-transcript">' + esc(ctx.transcript) + '</div>'
         ) : '') +
@@ -1853,7 +1894,7 @@
     var w = data.world;
     var sel = w.selected_map;
     document.documentElement.setAttribute('data-era', sel.era || 'fog');
-    document.title = i18n.lang === 'ru' ? 'SILENT HILL 2 — Живой планшет-компаньон' : 'SILENT HILL 2 — Companion Tablet';
+    document.title = PAGE_TITLES[uiLang()] || PAGE_TITLES.en;
 
     var lt = data.live_telemetry;
     if (S.follow && lt && lt.available && lt.active_map_slug && lt.active_map_slug !== w.selected_map_slug && S.lastLiveSlug !== lt.active_map_slug) {

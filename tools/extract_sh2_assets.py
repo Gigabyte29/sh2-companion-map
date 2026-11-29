@@ -1,4 +1,4 @@
-"""Extract paper maps, red marker sprites, room labels, and RU/EN localization from local SILENT HILL 2."""
+"""Extract paper maps, red marker sprites, room labels, and RU/EN/IT localization from local SILENT HILL 2."""
 from __future__ import annotations
 
 import argparse
@@ -25,7 +25,7 @@ from tools.ue_archive import (
     zen_name_map,
 )
 
-EXTRACTOR_VERSION = 3
+EXTRACTOR_VERSION = 4
 
 ITEM_DATATABLES = (
     'Game/Gameplay/Data/Items/Items_DT',
@@ -78,12 +78,13 @@ def _prepare_icon(im, max_side: int, lift_dark: bool):
     return im
 
 
-def _decode_transcript_asset(io_store, asset_key: str, ru_flat: dict[str, str], en_flat: dict[str, str]) -> tuple[str, str]:
+def _decode_transcript_asset(io_store, asset_key: str, ru_flat: dict[str, str], en_flat: dict[str, str],
+                             it_flat: dict[str, str]) -> tuple[str, str, str]:
     blob = io_store.read(asset_key)
     hdr_sz, = struct.unpack_from('<I', blob, 4)
     eb = blob[hdr_sz:]
     keys = [m.group(1).decode('ascii') for m in re.finditer(rb'([0-9A-F]{32})', eb)]
-    parts_ru, parts_en = [], []
+    parts_ru, parts_en, parts_it = [], [], []
     seen = set()
     for k in keys:
         if k in seen:
@@ -91,14 +92,18 @@ def _decode_transcript_asset(io_store, asset_key: str, ru_flat: dict[str, str], 
         seen.add(k)
         vr = (ru_flat.get(k) or '').strip()
         ve = (en_flat.get(k) or '').strip()
+        vi = (it_flat.get(k) or '').strip()
         if vr:
             parts_ru.append(vr)
         if ve:
             parts_en.append(ve)
-    return '\n\n'.join(parts_ru), '\n\n'.join(parts_en)
+        if vi:
+            parts_it.append(vi)
+    return '\n\n'.join(parts_ru), '\n\n'.join(parts_en), '\n\n'.join(parts_it)
 
 
-def _parse_items_dt_rows(io_store, ru_flat: dict[str, str], en_flat: dict[str, str]):
+def _parse_items_dt_rows(io_store, ru_flat: dict[str, str], en_flat: dict[str, str],
+                         it_flat: dict[str, str]):
     """Parse all rows from Items_DT using exact row-boundary headers + SoftObjectPath verification."""
     inv_files = {
         f.rsplit('/', 1)[-1].removesuffix('.uasset'): f
@@ -112,7 +117,7 @@ def _parse_items_dt_rows(io_store, ru_flat: dict[str, str], en_flat: dict[str, s
     }
     rk = io_store.resolve_key('Game/Gameplay/Data/Items/Items_DT')
     if not rk:
-        return {}, {}, {}, {}, {}, {}, {}
+        return {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
 
     blob = io_store.read(rk)
     nm = zen_name_map(blob)
@@ -142,12 +147,15 @@ def _parse_items_dt_rows(io_store, ru_flat: dict[str, str], en_flat: dict[str, s
 
     items_ru: dict[str, str] = {}
     items_en: dict[str, str] = {}
+    items_it: dict[str, str] = {}
     desc_ru: dict[str, str] = {}
     desc_en: dict[str, str] = {}
+    desc_it: dict[str, str] = {}
     item_tr_ru: dict[str, str] = {}
     item_tr_en: dict[str, str] = {}
+    item_tr_it: dict[str, str] = {}
     row_to_stem: dict[str, str] = {}
-    tr_cache: dict[str, tuple[str, str]] = {}
+    tr_cache: dict[str, tuple[str, str, str]] = {}
 
     for idx_r, (ro, row) in enumerate(rows):
         end_o = rows[idx_r + 1][0] if idx_r + 1 < len(rows) else len(blob)
@@ -155,15 +163,19 @@ def _parse_items_dt_rows(io_store, ru_flat: dict[str, str], en_flat: dict[str, s
         if r_tx:
             r_name = (ru_flat.get(r_tx[0]) or '').strip()
             e_name = (en_flat.get(r_tx[0]) or '').strip()
-            if r_name or e_name:
-                items_ru[row] = r_name or e_name
-                items_en[row] = e_name or r_name
+            i_name = (it_flat.get(r_tx[0]) or '').strip()
+            if r_name or e_name or i_name:
+                items_ru[row] = r_name or e_name or i_name
+                items_en[row] = e_name or r_name or i_name
+                items_it[row] = i_name or e_name or r_name
         if len(r_tx) >= 2:
             r_desc = (ru_flat.get(r_tx[1]) or '').strip()
             e_desc = (en_flat.get(r_tx[1]) or '').strip()
-            if r_desc or e_desc:
-                desc_ru[row] = r_desc or e_desc
-                desc_en[row] = e_desc or r_desc
+            i_desc = (it_flat.get(r_tx[1]) or '').strip()
+            if r_desc or e_desc or i_desc:
+                desc_ru[row] = r_desc or e_desc or i_desc
+                desc_en[row] = e_desc or r_desc or i_desc
+                desc_it[row] = i_desc or e_desc or r_desc
 
         found_icon = None
         fallback_icon = None
@@ -188,23 +200,27 @@ def _parse_items_dt_rows(io_store, ru_flat: dict[str, str], en_flat: dict[str, s
             row_to_stem[row] = chosen_icon
 
         if found_trs:
-            parts_ru, parts_en = [], []
+            parts_ru, parts_en, parts_it = [], [], []
             for ak in found_trs:
                 if ak not in tr_cache:
-                    tr_cache[ak] = _decode_transcript_asset(io_store, ak, ru_flat, en_flat)
-                tr_r, tr_e = tr_cache[ak]
+                    tr_cache[ak] = _decode_transcript_asset(io_store, ak, ru_flat, en_flat, it_flat)
+                tr_r, tr_e, tr_i = tr_cache[ak]
                 if tr_r and tr_r not in parts_ru:
                     parts_ru.append(tr_r)
                 if tr_e and tr_e not in parts_en:
                     parts_en.append(tr_e)
-            if parts_ru or parts_en:
-                item_tr_ru[row] = '\n\n'.join(parts_ru) or '\n\n'.join(parts_en)
-                item_tr_en[row] = '\n\n'.join(parts_en) or '\n\n'.join(parts_ru)
+                if tr_i and tr_i not in parts_it:
+                    parts_it.append(tr_i)
+            if parts_ru or parts_en or parts_it:
+                item_tr_ru[row] = '\n\n'.join(parts_ru) or '\n\n'.join(parts_en) or '\n\n'.join(parts_it)
+                item_tr_en[row] = '\n\n'.join(parts_en) or '\n\n'.join(parts_ru) or '\n\n'.join(parts_it)
+                item_tr_it[row] = '\n\n'.join(parts_it) or '\n\n'.join(parts_en) or '\n\n'.join(parts_ru)
 
     if 'Syringe' in row_to_stem and 'SyringeConsumable_Inv_TB' in inv_files:
         row_to_stem['Syringe'] = 'SyringeConsumable_Inv_TB'
 
-    return items_ru, items_en, desc_ru, desc_en, item_tr_ru, item_tr_en, row_to_stem
+    return (items_ru, items_en, items_it, desc_ru, desc_en, desc_it,
+            item_tr_ru, item_tr_en, item_tr_it, row_to_stem)
 
 
 def _extract_item_icons(io_store, wanted_rows: set[str], force: bool,
@@ -271,9 +287,11 @@ def _extract_item_icons(io_store, wanted_rows: set[str], force: bool,
 
 
 def _extract_dt_items(io_store, ru_flat: dict[str, str], en_flat: dict[str, str],
-                      pin_rows: set[str]) -> tuple[dict[str, str], dict[str, str]]:
+                      it_flat: dict[str, str],
+                      pin_rows: set[str]) -> tuple[dict[str, str], dict[str, str], dict[str, str]]:
     items_ru: dict[str, str] = {}
     items_en: dict[str, str] = {}
+    items_it: dict[str, str] = {}
     asset_re = re.compile(r'(_Inspect|_MI|_TB|_Transcript\w*|_INV|_BP_C|_HC|FogMap\w*)$|^/|^None$')
     dt_paths = [
         'Game/Gameplay/Data/Items/Items_DT',
@@ -303,25 +321,29 @@ def _extract_dt_items(io_store, ru_flat: dict[str, str], en_flat: dict[str, str]
             for m in re.finditer(rb'[\x00-\x7f]\x00\x00\x00([0-9A-F]{32})\x00', blob)
         ]
         for pos, row in refs:
-            if row in items_ru and row in items_en:
+            if row in items_ru and row in items_en and row in items_it:
                 continue
             for p_tx, key in tx:
                 if pos < p_tx < pos + 850:
                     r_val = (ru_flat.get(key) or '').strip()
                     e_val = (en_flat.get(key) or '').strip()
-                    if r_val or e_val:
-                        items_ru.setdefault(row, r_val or e_val)
-                        items_en.setdefault(row, e_val or r_val)
+                    i_val = (it_flat.get(key) or '').strip()
+                    if r_val or e_val or i_val:
+                        items_ru.setdefault(row, r_val or e_val or i_val)
+                        items_en.setdefault(row, e_val or r_val or i_val)
+                        items_it.setdefault(row, i_val or e_val or r_val)
                         break
-    return items_ru, items_en
+    return items_ru, items_en, items_it
 
 
-def _extract_savepoints(io_store, ru_loc: dict, en_loc: dict, ru_flat: dict, en_flat: dict):
+def _extract_savepoints(io_store, ru_loc: dict, en_loc: dict, it_loc: dict,
+                        ru_flat: dict, en_flat: dict, it_flat: dict):
     rk = io_store.resolve_key('Game/UI/GameplaySaveMenu/SavePoints_DT')
     places_ru: dict[str, list[str]] = {}
     places_en: dict[str, list[str]] = {}
+    places_it: dict[str, list[str]] = {}
     if not rk:
-        return places_ru, places_en
+        return places_ru, places_en, places_it
     blob = io_store.read(rk)
     nm = zen_name_map(blob)
     wanted = {k for k, s in enumerate(nm) if not s.startswith('/') and s not in ('SavePoints_DT', 'None')}
@@ -341,25 +363,32 @@ def _extract_savepoints(io_store, ru_loc: dict, en_loc: dict, ru_flat: dict, en_
 
     tmp_ru: dict[str, list[str]] = {}
     tmp_en: dict[str, list[str]] = {}
+    tmp_it: dict[str, list[str]] = {}
     for pos, key in tx:
         prev = [r for r in refs if r[0] < pos]
         if prev:
             tag = prev[-1][1]
             tmp_ru.setdefault(tag, []).append(look(ru_loc, ru_flat, key))
             tmp_en.setdefault(tag, []).append(look(en_loc, en_flat, key))
+            tmp_it.setdefault(tag, []).append(look(it_loc, it_flat, key))
     for tag, vals in tmp_ru.items():
         if len(vals) >= 2 and any(vals[:2]):
             places_ru[tag] = vals[:2]
     for tag, vals in tmp_en.items():
         if len(vals) >= 2 and any(vals[:2]):
             places_en[tag] = vals[:2]
-    return places_ru, places_en
+    for tag, vals in tmp_it.items():
+        if len(vals) >= 2 and any(vals[:2]):
+            places_it[tag] = vals[:2]
+    return places_ru, places_en, places_it
 
 
-def _extract_transcripts(io_store, pins: list[dict], ru_flat: dict[str, str], en_flat: dict[str, str]):
+def _extract_transcripts(io_store, pins: list[dict], ru_flat: dict[str, str], en_flat: dict[str, str],
+                         it_flat: dict[str, str]):
     tr_ids = sorted({p['tr_id'] for p in pins if p.get('tr_id')})
     tr_ru: dict[str, str] = {}
     tr_en: dict[str, str] = {}
+    tr_it: dict[str, str] = {}
     for tid in tr_ids:
         rk = io_store.resolve_key(tid)
         if not rk:
@@ -368,7 +397,7 @@ def _extract_transcripts(io_store, pins: list[dict], ru_flat: dict[str, str], en
         hdr_sz, = struct.unpack_from('<I', blob, 4)
         eb = blob[hdr_sz:]
         keys = [m.group(1).decode('ascii') for m in re.finditer(rb'([0-9A-F]{32})', eb)]
-        parts_ru, parts_en = [], []
+        parts_ru, parts_en, parts_it = [], [], []
         seen = set()
         for k in keys:
             if k in seen:
@@ -376,19 +405,40 @@ def _extract_transcripts(io_store, pins: list[dict], ru_flat: dict[str, str], en
             seen.add(k)
             vr = (ru_flat.get(k) or '').strip()
             ve = (en_flat.get(k) or '').strip()
+            vi = (it_flat.get(k) or '').strip()
             if vr:
                 parts_ru.append(vr)
             if ve:
                 parts_en.append(ve)
+            if vi:
+                parts_it.append(vi)
         if parts_ru:
             tr_ru[tid] = '\n\n'.join(parts_ru)
         if parts_en:
             tr_en[tid] = '\n\n'.join(parts_en)
-    return tr_ru, tr_en
+        if parts_it:
+            tr_it[tid] = '\n\n'.join(parts_it)
+    return tr_ru, tr_en, tr_it
+
+
+def _textblock_texts(eb: bytes, ru_flat: dict[str, str], en_flat: dict[str, str],
+                     it_flat: dict[str, str]) -> tuple[str, str, str, float, int]:
+    """extract_textblock_strings + Italian lookup (ue_archive stays two-language)."""
+    r, e, ang, fsz = extract_textblock_strings(eb, ru_flat, en_flat)
+    i = ''
+    m = re.search(rb'([0-9A-F]{32})', eb)
+    if m:
+        i = (it_flat.get(m.group(1).decode('ascii')) or '').strip()
+    if not i:
+        i = e or r
+    if not r and not e:
+        r = e = i
+    return r, e, i, ang, fsz
 
 
 def _extract_widget_overlays(zc: ZenContext, maps_meta: list[dict], marker_sizes: dict[str, list[int]],
-                             ru_flat: dict[str, str], en_flat: dict[str, str]) -> dict[str, dict]:
+                             ru_flat: dict[str, str], en_flat: dict[str, str],
+                             it_flat: dict[str, str]) -> dict[str, dict]:
     overlays: dict[str, dict] = {}
     for m in maps_meta:
         slug = m['slug']
@@ -459,7 +509,7 @@ def _extract_widget_overlays(zc: ZenContext, maps_meta: list[dict], marker_sizes
                 elif e['class'].endswith('/Overlay'):
                     ch_indices = overlay_children.get(exp_idx, [])
                     sprite = ''
-                    note_ru = note_en = ''
+                    note_ru = note_en = note_it = ''
                     img_size = [round(sd['right'], 1), round(sd['bottom'], 1)]
                     img_angle = 0.0
                     for ci in ch_indices:
@@ -474,9 +524,9 @@ def _extract_widget_overlays(zc: ZenContext, maps_meta: list[dict], marker_sizes
                                 img_size = [round(tw * abs(cinfo['sx']), 1), round(th * abs(cinfo['sy']), 1)]
                                 img_angle = round(cinfo['angle'], 1)
                         elif ce['class'].endswith('/TextBlock'):
-                            nr, ne, _, _ = extract_textblock_strings(ce['bytes'], ru_flat, en_flat)
-                            if nr or ne:
-                                note_ru, note_en = nr, ne
+                            nr, ne, ni, _, _ = _textblock_texts(ce['bytes'], ru_flat, en_flat, it_flat)
+                            if nr or ne or ni:
+                                note_ru, note_en, note_it = nr, ne, ni
                     w = sd['right'] if not sd['autosize'] else img_size[0]
                     h = sd['bottom'] if not sd['autosize'] else img_size[1]
                     cx = anchor_x - w * sd['align'][0] + w * 0.5
@@ -490,6 +540,7 @@ def _extract_widget_overlays(zc: ZenContext, maps_meta: list[dict], marker_sizes
                         'angle': img_angle,
                         'note_ru': note_ru,
                         'note_en': note_en,
+                        'note_it': note_it,
                         'z': sd['zorder'],
                     })
             else:
@@ -497,8 +548,8 @@ def _extract_widget_overlays(zc: ZenContext, maps_meta: list[dict], marker_sizes
                 if e['class'].endswith('/TextBlock'):
                     if e['name'].startswith('NoMap') or 'Debug' in e['name']:
                         continue
-                    tr_s, te_s, ang, fsz = extract_textblock_strings(e['bytes'], ru_flat, en_flat)
-                    if not tr_s and not te_s:
+                    tr_s, te_s, ti_s, ang, fsz = _textblock_texts(e['bytes'], ru_flat, en_flat, it_flat)
+                    if not tr_s and not te_s and not ti_s:
                         continue
                     w = 0.0 if sd['autosize'] else sd['right']
                     h = 0.0 if sd['autosize'] else sd['bottom']
@@ -510,6 +561,7 @@ def _extract_widget_overlays(zc: ZenContext, maps_meta: list[dict], marker_sizes
                         'px': [round(cx, 1), round(cy, 1)],
                         'ru': tr_s,
                         'en': te_s,
+                        'it': ti_s,
                         'angle': ang,
                         'size': fsz,
                     })
@@ -553,11 +605,14 @@ def prepare(game_dir: Path | str | None = None, force: bool = False, notify=prin
     with Pak(pak_path) as pak:
         ru_loc = parse_locres(pak.read('SHProto/Content/Localization/Game/ru/Game.locres'))
         en_loc = parse_locres(pak.read('SHProto/Content/Localization/Game/en/Game.locres'))
+        it_loc = parse_locres(pak.read('SHProto/Content/Localization/Game/it/Game.locres')) if 'SHProto/Content/Localization/Game/it/Game.locres' in pak.entries else {}
         ru_dlg = parse_locres(pak.read('SHProto/Content/Localization/Dialog/ru/Dialog.locres')) if 'SHProto/Content/Localization/Dialog/ru/Dialog.locres' in pak.entries else {}
         en_dlg = parse_locres(pak.read('SHProto/Content/Localization/Dialog/en/Dialog.locres')) if 'SHProto/Content/Localization/Dialog/en/Dialog.locres' in pak.entries else {}
+        it_dlg = parse_locres(pak.read('SHProto/Content/Localization/Dialog/it/Dialog.locres')) if 'SHProto/Content/Localization/Dialog/it/Dialog.locres' in pak.entries else {}
 
     ru_flat = {**_flatten_locres(ru_dlg), **_flatten_locres(ru_loc)}
     en_flat = {**_flatten_locres(en_dlg), **_flatten_locres(en_loc)}
+    it_flat = {**_flatten_locres(it_dlg), **_flatten_locres(it_loc)}
 
     zc = ZenContext(pdir)
     io_store = zc.io
@@ -566,24 +621,31 @@ def prepare(game_dir: Path | str | None = None, force: bool = False, notify=prin
     for p in world_pins:
         pin_rows.update(p.get('rows') or ())
         pin_rows.update(p.get('rewards') or ())
-    dt_ru, dt_en, desc_ru, desc_en, item_tr_ru, item_tr_en, dt_icons = _parse_items_dt_rows(io_store, ru_flat, en_flat)
-    fb_ru, fb_en = _extract_dt_items(io_store, ru_flat, en_flat, pin_rows)
+    dt_ru, dt_en, dt_it, desc_ru, desc_en, desc_it, item_tr_ru, item_tr_en, item_tr_it, dt_icons = \
+        _parse_items_dt_rows(io_store, ru_flat, en_flat, it_flat)
+    fb_ru, fb_en, fb_it = _extract_dt_items(io_store, ru_flat, en_flat, it_flat, pin_rows)
     items_ru = {**fb_ru, **dt_ru}
     items_en = {**fb_en, **dt_en}
-    places_ru, places_en = _extract_savepoints(io_store, ru_loc, en_loc, ru_flat, en_flat)
-    tr_ru, tr_en = _extract_transcripts(io_store, world_pins, ru_flat, en_flat)
+    items_it = {**fb_it, **dt_it}
+    places_ru, places_en, places_it = _extract_savepoints(io_store, ru_loc, en_loc, it_loc, ru_flat, en_flat, it_flat)
+    tr_ru, tr_en, tr_it = _extract_transcripts(io_store, world_pins, ru_flat, en_flat, it_flat)
 
     paths.atomic_json(paths.LOC_FILE, {
         'items_ru': items_ru,
         'items_en': items_en,
+        'items_it': items_it,
         'desc_ru': desc_ru,
         'desc_en': desc_en,
+        'desc_it': desc_it,
         'item_transcripts_ru': item_tr_ru,
         'item_transcripts_en': item_tr_en,
+        'item_transcripts_it': item_tr_it,
         'places_ru': places_ru,
         'places_en': places_en,
+        'places_it': places_it,
         'transcripts_ru': tr_ru,
         'transcripts_en': tr_en,
+        'transcripts_it': tr_it,
     })
     notify(
         f'Localization extracted: {len(items_ru)} items, {len(desc_ru)} descriptions, '
@@ -612,7 +674,7 @@ def prepare(game_dir: Path | str | None = None, force: bool = False, notify=prin
     notify(f'Marker sprites extracted: {len(marker_sizes)}')
 
     # 3. Widget overlays (room/street labels + ObjectsContainer red marks)
-    overlays = _extract_widget_overlays(zc, maps_meta, marker_sizes, ru_flat, en_flat)
+    overlays = _extract_widget_overlays(zc, maps_meta, marker_sizes, ru_flat, en_flat, it_flat)
     paths.atomic_json(paths.OVERLAYS_FILE, overlays)
 
     # 4. All 41 paper map textures (2048x2048)

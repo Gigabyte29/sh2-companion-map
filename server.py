@@ -428,10 +428,15 @@ def _icon_png(size: int) -> bytes:
 
 
 def _manifest(lang: str) -> dict:
-    ru = lang == 'ru'
+    lg = language(lang)
+    long_name, short_name = {
+        'ru': ('Живая карта', 'Карта'),
+        'it': ('Mappa companion', 'Mappa'),
+        'en': ('Companion Map', 'Map'),
+    }.get(lg, ('Companion Map', 'Map'))
     return {
-        'name': 'SILENT HILL 2 — ' + ('Живая карта' if ru else 'Companion Map'),
-        'short_name': 'SH2 ' + ('Карта' if ru else 'Map'),
+        'name': 'SILENT HILL 2 — ' + long_name,
+        'short_name': 'SH2 ' + short_name,
         'start_url': '/',
         'scope': '/',
         'display': 'fullscreen',
@@ -656,7 +661,7 @@ def main(argv=None):
     p.add_argument('--save-dir', type=Path)
     p.add_argument('--offline', action='store_true', help='Local mode (no external network requests are ever made)')
     p.add_argument('--no-browser', action='store_true')
-    p.add_argument('--lang', choices=['ru', 'en'], default='ru', help='Terminal message language')
+    p.add_argument('--lang', choices=['ru', 'en', 'it'], default='ru', help='Terminal message language')
     args = p.parse_args(raw_argv)
 
     if _is_sh2_companion_running(args.port):

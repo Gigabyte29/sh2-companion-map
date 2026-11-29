@@ -46,12 +46,19 @@ def load_world_pins() -> list[dict[str, Any]]:
 
 
 _EMPTY_LOC: dict[str, Any] = {
-    'items_ru': {}, 'items_en': {},
-    'desc_ru': {}, 'desc_en': {},
-    'item_transcripts_ru': {}, 'item_transcripts_en': {},
-    'places_ru': {}, 'places_en': {},
-    'transcripts_ru': {}, 'transcripts_en': {},
+    'items_ru': {}, 'items_en': {}, 'items_it': {},
+    'desc_ru': {}, 'desc_en': {}, 'desc_it': {},
+    'item_transcripts_ru': {}, 'item_transcripts_en': {}, 'item_transcripts_it': {},
+    'places_ru': {}, 'places_en': {}, 'places_it': {},
+    'transcripts_ru': {}, 'transcripts_en': {}, 'transcripts_it': {},
 }
+
+
+def _loc_table(loc: dict[str, Any], base: str, lg: str) -> dict[str, Any]:
+    """Return the requested language table with English, Russian and Italian fallbacks."""
+    return loc.get(f'{base}_{lg}') or loc.get(f'{base}_en') or loc.get(f'{base}_ru') or {}
+
+
 _LOC_CACHE: tuple[str, float, dict[str, Any]] = ('', -1.0, _EMPTY_LOC)
 _OVERLAYS_CACHE: tuple[str, float, dict[str, Any]] = ('', -1.0, {})
 _ICONS_CACHE: tuple[str, float, dict[str, str]] = ('', -1.0, {})
@@ -117,7 +124,7 @@ def resolve_place_label(location_tag: str | None, lang: str = 'en') -> str | Non
     if not location_tag:
         return None
     loc = _load_loc()
-    table = loc['places_ru'] if language(lang) == 'ru' else loc['places_en']
+    table = _loc_table(loc, 'places', language(lang))
     pair = table.get(location_tag)
     if pair and any(pair):
         return ' — '.join(p for p in pair if p)
@@ -266,10 +273,10 @@ def _evaluate_pin(pin: dict[str, Any], map_meta: dict[str, Any], sidx: dict[str,
 def format_pin(pin: dict[str, Any], map_meta: dict[str, Any], loc: dict[str, Any], lang: str,
                sidx: dict[str, Any] | None, manual_ids: set[str] | None) -> dict[str, Any]:
     lg = language(lang)
-    items_l = loc['items_ru'] if lg == 'ru' else loc['items_en']
+    items_l = _loc_table(loc, 'items', lg)
     items_en = loc['items_en']
-    places_l = loc['places_ru'] if lg == 'ru' else loc['places_en']
-    trs_l = loc['transcripts_ru'] if lg == 'ru' else loc['transcripts_en']
+    places_l = _loc_table(loc, 'places', lg)
+    trs_l = _loc_table(loc, 'transcripts', lg)
     trs_en = loc['transcripts_en']
 
     status, door_state = _evaluate_pin(pin, map_meta, sidx, manual_ids)
@@ -334,13 +341,21 @@ def format_pin(pin: dict[str, Any], map_meta: dict[str, Any], loc: dict[str, Any
     tr_id = pin.get('tr_id')
     item_trs_ru = loc.get('item_transcripts_ru') or {}
     item_trs_en = loc.get('item_transcripts_en') or {}
-    desc_l = (loc.get('desc_ru') if lg == 'ru' else loc.get('desc_en')) or {}
+    item_trs_it = loc.get('item_transcripts_it') or {}
+    item_trs_l = _loc_table(loc, 'item_transcripts', lg)
+    desc_l = _loc_table(loc, 'desc', lg)
     transcript_ru = (loc.get('transcripts_ru') or {}).get(tr_id) if tr_id else None
     transcript_en = trs_en.get(tr_id) if tr_id else None
+    transcript_it = (loc.get('transcripts_it') or {}).get(tr_id) if tr_id else None
     if not transcript_ru and icon_row:
         transcript_ru = item_trs_ru.get(icon_row)
     if not transcript_en and icon_row:
         transcript_en = item_trs_en.get(icon_row)
+    if not transcript_it and icon_row:
+        transcript_it = item_trs_it.get(icon_row)
+    transcript_l = trs_l.get(tr_id) if tr_id else None
+    if not transcript_l and icon_row:
+        transcript_l = item_trs_l.get(icon_row)
     item_desc = desc_l.get(icon_row) if icon_row else None
 
     out: dict[str, Any] = {
@@ -371,9 +386,11 @@ def format_pin(pin: dict[str, Any], map_meta: dict[str, Any], loc: dict[str, Any
         r_icons = [item_icon(r) for r in (pin.get('rewards') or ())]
         if any(r_icons):
             out['rewards_icons'] = r_icons
-    if transcript_ru or transcript_en:
-        out['transcript_ru'] = transcript_ru or transcript_en
-        out['transcript_en'] = transcript_en or transcript_ru
+    if transcript_l or transcript_ru or transcript_en or transcript_it:
+        out['transcript'] = transcript_l or transcript_en or transcript_ru or transcript_it
+        out['transcript_ru'] = transcript_ru or transcript_en or transcript_it
+        out['transcript_en'] = transcript_en or transcript_ru or transcript_it
+        out['transcript_it'] = transcript_it or transcript_en or transcript_ru
     return out
 
 
@@ -454,12 +471,12 @@ def get_map_overlays(slug: str, save_data: dict[str, Any] | None, lang: str = 'e
     labels_out = [
         {
             'px': lb['px'],
-            'text': lb['ru'] if lg == 'ru' else lb['en'],
+            'text': lb.get(lg) or lb.get('en') or lb.get('ru') or '',
             'angle': lb.get('angle', 0.0),
             'size': lb.get('size', 15),
         }
         for lb in ov.get('labels', [])
-        if (lb.get('ru') if lg == 'ru' else lb.get('en'))
+        if (lb.get(lg) or lb.get('en') or lb.get('ru'))
     ]
 
     has_save = bool(save_data and save_data.get('ok'))
@@ -485,7 +502,7 @@ def get_map_overlays(slug: str, save_data: dict[str, Any] | None, lang: str = 'e
                 px = [round(proj['px'], 1), round(proj['py'], 1)]
                 in_save = True
 
-        note = (obj.get('note_ru') if lg == 'ru' else obj.get('note_en')) or ''
+        note = (obj.get(f'note_{lg}') or obj.get('note_en') or obj.get('note_ru')) or ''
         marks_out.append({
             'oid': oid,
             'kind': obj['kind'],
@@ -644,6 +661,7 @@ def search_world_pins(query: str, save_data: dict[str, Any] | None, lang: str = 
             reg_name,
             fp.get('transcript_ru') or '',
             fp.get('transcript_en') or '',
+            fp.get('transcript_it') or '',
         )).lower()
         full_hay = f'{title_hay} {code_hay} {extra_hay}'
         if not all(tok in full_hay for tok in tokens):
@@ -750,7 +768,7 @@ def build_dossier_state(
     has_data = bool(merged.get('ok')) or is_live
 
     loc = _load_loc()
-    items_l = loc['items_ru'] if lg == 'ru' else loc['items_en']
+    items_l = _loc_table(loc, 'items', lg)
     maps_meta = load_maps_meta()
     maps_by_slug = {m['slug']: m for m in maps_meta}
     map_rows_set = {str(m['dt_row']) for m in maps_meta if m.get('dt_row')}
@@ -837,9 +855,11 @@ def build_dossier_state(
         | map_rows_set
         | memo_set
     )
-    desc_l = (loc.get('desc_ru') if lg == 'ru' else loc.get('desc_en')) or {}
+    desc_l = _loc_table(loc, 'desc', lg)
     item_trs_ru = loc.get('item_transcripts_ru') or {}
     item_trs_en = loc.get('item_transcripts_en') or {}
+    item_trs_it = loc.get('item_transcripts_it') or {}
+    item_trs_l = _loc_table(loc, 'item_transcripts', lg)
     active_clues = []
     mementos = []
     for row, qty in items.items():
@@ -849,6 +869,8 @@ def build_dossier_state(
         pmatch = row_to_pin.get(row)
         tr_r = item_trs_ru.get(row)
         tr_e = item_trs_en.get(row)
+        tr_i = item_trs_it.get(row)
+        tr_l = item_trs_l.get(row)
         entry = {
             'id': row,
             'name': nm,
@@ -856,8 +878,10 @@ def build_dossier_state(
             'memento': row in MEMENTO_ROWS,
             'icon': item_icon(row),
             'desc': desc_l.get(row) or None,
-            'transcript_ru': tr_r or tr_e,
-            'transcript_en': tr_e or tr_r,
+            'transcript': tr_l or tr_e or tr_r or tr_i,
+            'transcript_ru': tr_r or tr_e or tr_i,
+            'transcript_en': tr_e or tr_r or tr_i,
+            'transcript_it': tr_i or tr_e or tr_r,
             'pin_id': pmatch[0] if pmatch else None,
             'map': pmatch[1] if pmatch else None,
         }
@@ -912,8 +936,10 @@ def build_dossier_state(
                 'px': fp['px'],
                 'icon': fp.get('icon') or item_icon(row),
                 'desc': fp.get('desc') or desc_l.get(row) or None,
+                'transcript': fp.get('transcript'),
                 'transcript_ru': fp.get('transcript_ru') or item_trs_ru.get(row),
                 'transcript_en': fp.get('transcript_en') or item_trs_en.get(row),
+                'transcript_it': fp.get('transcript_it') or item_trs_it.get(row),
             }
         elif pin['cat'] == 'memo':
             ca['memos_total'] += 1
@@ -933,8 +959,10 @@ def build_dossier_state(
                 'px': fp['px'],
                 'icon': fp.get('icon'),
                 'desc': fp.get('desc'),
+                'transcript': fp.get('transcript'),
                 'transcript_ru': fp.get('transcript_ru'),
                 'transcript_en': fp.get('transcript_en'),
+                'transcript_it': fp.get('transcript_it'),
             })
         elif pin['cat'] == 'glimpse':
             ca['glimpses_total'] += 1
